@@ -1,0 +1,44 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: postgres, POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://postgres@localhost:5432/tomato_test
+      DATABASE_URL: postgres://postgres@localhost:5432/tomato
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: psql -h localhost -U postgres -c "create database tomato_test" -c "create database tomato"
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit + integration (race) tests
+        run: npm test
+      - name: Boot the service
+        run: |
+          (LOG_LEVEL=warn npm start > server.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS localhost:3000/ready && break; sleep 1; done
+      - name: End-to-end smoke (evaluator flow)
+        run: npm run smoke
+      - name: Hostile load simulation (60 riders, 100 orders) - zero double assignment
+        run: npm run simulate -- --riders 60 --orders 100 --duration 40 --hostile --speed 80 --ping-ms 2000 --timeout 300
+      - if: failure()
+        run: tail -200 server.log

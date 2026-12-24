@@ -1,0 +1,16 @@
+{$DOMAIN} {
+	encode {
+		gzip
+		# never compress event streams (proxies buffer compressed output)
+		match {
+			not header Content-Type text/event-stream*
+		}
+	}
+	reverse_proxy api:3000 {
+		# SSE: flush every event immediately
+		flush_interval -1
+		transport http {
+			read_timeout 0
+		}
+	}
+}

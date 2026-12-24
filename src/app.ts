@@ -31,7 +31,6 @@ const UNLIMITED = new Set(['/health', '/ready', '/metrics']);
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     loggerInstance: logger,
-    disableRequestLogging: config.isTest,
     // Trust exactly N proxy hops, so X-Forwarded-For can't be spoofed to dodge IP limits.
     trustProxy: (_addr: string, hop: number) => hop < config.trustProxy,
     bodyLimit: 64 * 1024,
