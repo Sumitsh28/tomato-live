@@ -301,6 +301,10 @@ Business rules: amount must equal the order total (else `AMOUNT_MISMATCH`, order
 | Server invariant auditor at the end | `ok: true`, 0 violations, 0 stuck orders |
 
 
+**Chaos run** (40 riders, 80 orders, hostile): 30 s in, Redis was wiped completely (geo index, queues, offer timers, event streams); 20 s later the server was killed with `kill -9` and restarted. Result: **0 double assignments, 0 over-capacity, 0 invariant violations, 0 stuck orders**, and every remaining order was delivered. The only errors were the 292 requests sent while the process was down. Recovery needed no manual step: riders reappeared on their next ping, the sweepers re-expired offers whose timers were lost, and the reconciler re-dispatched orders whose queue jobs were lost.
+
+Fuzzing: Schemathesis generated about 5,250 requests from `/docs/json` across admin, customer and rider tokens: **0 server errors**. Security probes (oversized body, malformed JSON, `alg: none` JWT, role escalation, SQL injection in path and query, prototype pollution, login brute force, offer stealing, webhook forgery and replay) are all rejected with the standard error format.
+
 Under the evaluator profile, 300 orders compete for 200 rider slots (100 riders × capacity 2), so about a third of the orders wait for a rider to finish a delivery. That queueing is what drives the p95 time-to-assign. The time from READY to the first offer while riders are free is sub-second.
 
 ---

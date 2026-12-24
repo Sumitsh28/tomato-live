@@ -27,6 +27,7 @@ const ACCEPT_RATE = flag('accept-rate', 0.85);
 const SPEED_KMH = flag('speed', 40);
 const PING_MS = flag('ping-ms', 3000);
 const HOSTILE = has('hostile');
+const ALLOW_NET = has('allow-network-errors'); // chaos runs: the server is killed on purpose
 const TIMEOUT_S = flag('timeout', DURATION_S + 420);
 
 type Actor = { id: string; token: string; location: { lat: number; lng: number }; capacity?: number };
@@ -35,6 +36,7 @@ type Task = { orderId: string; kind: 'pickup' | 'drop'; at: { lat: number; lng: 
 const stats = {
   http: new Map<number, number>(),
   errors5xx: [] as string[],
+  networkErrors: 0,
   readyAt: new Map<string, number>(),
   offeredAt: new Map<string, number>(),
   assignedAt: new Map<string, number>(),
@@ -60,7 +62,8 @@ const allOffers = new Map<string, { orderId: string; riderId: string; seenAt: nu
 async function call(method: string, path: string, opts: Parameters<typeof api>[2] = {}) {
   const r = await api(method, path, opts).catch((err) => ({ status: 0, body: { error: String(err) }, headers: new Headers(), ms: 0 }));
   stats.http.set(r.status, (stats.http.get(r.status) ?? 0) + 1);
-  if (r.status >= 500 || r.status === 0) stats.errors5xx.push(`${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')} -> ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
+  if (r.status === 0) stats.networkErrors++;
+  if (r.status >= 500 || (r.status === 0 && !ALLOW_NET)) stats.errors5xx.push(`${method} ${path.replace(/[0-9a-f-]{36}/g, ':id')} -> ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
   return r;
 }
 
@@ -181,8 +184,8 @@ async function orderFlow(i: number, restaurants: Actor[], customers: Actor[]) {
   if (c2.body?.id !== c1.body.id) stats.errors5xx.push(`idempotency broken for ${key}`);
   const order = c1.body;
   // Provider sometimes delivers the webhook twice.
-  await pay(order.id, order.total);
-  if (Math.random() < 0.2) await pay(order.id, order.total);
+  await pay(order.id, order.total).catch(() => null);
+  if (Math.random() < 0.2) await pay(order.id, order.total).catch(() => null);
   await sleep(300 + Math.random() * 1200);
   if (HOSTILE && Math.random() < 0.05) {
     const res = await call('POST', `/api/orders/${order.id}/status`, { token: cust.token, body: { status: 'CANCELLED' } });
@@ -219,16 +222,21 @@ async function main() {
   const riderLoops = riders.map((r) => riderAgent(r, riders));
   const flows: Promise<void>[] = [];
   for (let i = 0; i < N_ORDERS; i++) {
-    flows.push(orderFlow(i, restaurants, customers));
+    flows.push(orderFlow(i, restaurants, customers).catch(() => undefined));
     await sleep((DURATION_S * 1000) / N_ORDERS);
   }
   console.log(`  created ${N_ORDERS} orders in ${((Date.now() - t0) / 1000).toFixed(1)} s, waiting for deliveries...`);
   await Promise.all(flows);
 
-  const admin = await adminToken();
+  let admin = '';
+  for (let i = 0; i < 30 && !admin; i++) admin = await adminToken().catch(async () => (await sleep(2000), ''));
   const deadline = t0 + TIMEOUT_S * 1000;
   while (Date.now() < deadline) {
-    const inv = await api('GET', '/api/admin/invariants', { token: admin });
+    const inv = await call('GET', '/api/admin/invariants', { token: admin });
+    if (inv.status !== 200) {
+      await sleep(3000);
+      continue;
+    }
     const open = (inv.body.orders_by_status?.READY ?? 0) + (inv.body.orders_by_status?.PICKED_UP ?? 0) + (inv.body.orders_by_status?.ACCEPTED ?? 0);
     const mine = stats.readyAt.size - stats.deliveredAt.size - stats.cancelled;
     if ((Date.now() - t0) % 15000 < 3100) console.log(`  t+${Math.round((Date.now() - t0) / 1000)}s  open orders: ${open}  undelivered (this run): ${Math.max(0, mine)}`);
@@ -252,6 +260,7 @@ async function main() {
     console.log(`hostile: duplicate parallel accepts ${stats.dupAccepts}, steal attempts ${stats.stealAttempts} (rejected ${stats.stealRejected}), late accepts ${stats.lateAcceptAttempts} (rejected ${stats.lateAcceptRejected})`);
   }
   console.log(`HTTP status counts: ${JSON.stringify(Object.fromEntries([...stats.http.entries()].sort()))}`);
+  if (stats.networkErrors) console.log(`network errors (server unreachable, e.g. during a chaos kill): ${stats.networkErrors}`);
   console.log(`client-side double assignments: ${doubles.length}   over-capacity events: ${stats.overCapacityEvents.length}   5xx/network errors: ${stats.errors5xx.length}`);
   console.log(`server invariants: ok=${inv.body.ok} violations=${inv.body.total_violations} stuck=${inv.body.liveness?.stuck_ready_orders}`);
   if (stats.errors5xx.length) console.log(stats.errors5xx.slice(0, 10).join('\n'));

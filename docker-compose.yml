@@ -19,7 +19,8 @@ services:
       ROLE: api
       DATABASE_URL: postgres://tomato:tomato@postgres:5432/tomato
       REDIS_URL: redis://redis:6379
-    ports: ["3000:3000"]
+    # Bound to localhost: in production traffic enters through Caddy (TRUST_PROXY_HOPS=1 trusts exactly that hop).
+    ports: ["127.0.0.1:3000:3000"]
 
   worker:
     <<: *app

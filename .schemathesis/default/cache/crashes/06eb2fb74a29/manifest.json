@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "schemathesis_version": "4.36.5",
+  "schema_location": "http://localhost:3000/docs/json",
+  "base_url": "",
+  "created_at": "2026-12-24T04:29:51.251506+00:00",
+  "tls_verify": true
+}
