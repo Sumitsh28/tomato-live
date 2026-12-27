@@ -102,9 +102,14 @@ export function loadConfig() {
 
     rateLimitProfile: rateProfile as 'eval' | 'prod' | 'off',
 
+    // AI provider: Anthropic Claude if ANTHROPIC_API_KEY is set, else OpenAI if OPENAI_API_KEY is set,
+    // else rule-based answers only. SUPPORT_PROVIDER forces one.
+    anthropicApiKey: str('ANTHROPIC_API_KEY', ''),
+    anthropicBaseUrl: str('ANTHROPIC_BASE_URL', ''),
     openaiApiKey: str('OPENAI_API_KEY', ''),
     openaiBaseUrl: str('OPENAI_BASE_URL', ''),
-    supportModel: str('SUPPORT_MODEL', 'gpt-4.1-mini'),
+    supportProvider: str('SUPPORT_PROVIDER', 'auto') as 'auto' | 'anthropic' | 'openai' | 'rules',
+    supportModel: str('SUPPORT_MODEL', ''),
     supportTimeoutMs: num('SUPPORT_TIMEOUT_MS', 6000, 500, 60000),
 
     sseHeartbeatMs: num('SSE_HEARTBEAT_MS', 15000, 1000, 120000),

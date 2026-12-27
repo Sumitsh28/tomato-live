@@ -220,6 +220,11 @@ export async function trackingRoutes(app: FastifyInstance) {
    *   -> {"type":"ping"}                          <- {"type":"pong"}
    */
   app.get('/ws', { websocket: true, schema: { tags: ['tracking'], summary: 'WebSocket tracking channel (see README for the protocol)', hide: false } as any }, async (socket: any, req: FastifyRequest) => {
+    // Attach the listener synchronously: messages a client sends right after
+    // connecting would otherwise be dropped while the token is being checked.
+    const early: Buffer[] = [];
+    let onMessage: ((buf: Buffer) => Promise<void>) | null = null;
+    socket.on('message', (buf: Buffer) => (onMessage ? void onMessage(buf) : early.push(buf)));
     let p: Principal;
     try {
       p = await authenticateRequest(req, true);
@@ -240,7 +245,7 @@ export async function trackingRoutes(app: FastifyInstance) {
     const sendJson = (x: unknown) => {
       if (socket.readyState === 1) socket.send(JSON.stringify(x));
     };
-    socket.on('message', async (buf: Buffer) => {
+    onMessage = async (buf: Buffer) => {
       let msg: any;
       try {
         msg = JSON.parse(buf.toString());
@@ -276,7 +281,8 @@ export async function trackingRoutes(app: FastifyInstance) {
       } catch (err: any) {
         sendJson({ type: 'error', code: err?.code ?? 'ERROR', message: err?.message });
       }
-    });
+    };
+    for (const buf of early.splice(0)) await onMessage(buf);
     const hb = setInterval(() => socket.readyState === 1 && socket.ping?.(), config.sseHeartbeatMs);
     const close = () => {
       clearInterval(hb);

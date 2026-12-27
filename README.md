@@ -5,7 +5,7 @@ A backend that takes an order from checkout to the customer's door. When food is
 - **Live (AWS ap-south-1, EC2 m7i-flex.large):** http://3.6.88.244 · docs at http://3.6.88.244/docs · ops map at http://3.6.88.244/ops
 - **API docs:** `GET /docs` (Swagger UI) · raw OpenAPI 3.1 at `GET /docs/json`
 - **Live ops map:** `GET /ops`
-- **Stack:** TypeScript · Node.js 22 · Fastify 5 · PostgreSQL 16 · Redis 7 · BullMQ · OpenAI (optional)
+- **Stack:** TypeScript · Node.js 22 · Fastify 5 · PostgreSQL 16 · Redis 7 · BullMQ · Anthropic Claude (or OpenAI) for AI support
 
 > **The one-line design:** Redis proposes, Postgres decides. Redis finds candidate riders in under a millisecond; every assignment is a single Postgres transaction guarded by row locks, compare-and-set updates and constraints. Even a bug in our code can't produce a double assignment, because the database refuses it.
 
@@ -257,7 +257,7 @@ Business rules: amount must equal the order total (else `AMOUNT_MISMATCH`, order
 `POST /api/support/ask` `{"question": "why is my order late?", "order_id"?: "…"}`
 
 - **Grounded by construction.** The server gathers the facts itself through the same read-only tools the model uses (`get_order`, `get_tracking`, `get_delay_analysis`, `list_my_active_orders`), all executed **with the caller's identity**. Someone else's order id simply returns "not found".
-- With `OPENAI_API_KEY`, an OpenAI model answers with function calling and returns JSON `{answer, claims}`.
+- With `ANTHROPIC_API_KEY`, Claude (Messages API, tool use; model `claude-haiku-5-5` by default, `SUPPORT_MODEL` to change) answers and returns JSON `{answer, claims}`. `OPENAI_API_KEY` works too (function calling); `SUPPORT_PROVIDER=auto|anthropic|openai|rules`. On AWS the key lives in SSM Parameter Store (`/tomato-live/ANTHROPIC_API_KEY`, SecureString) and is read at boot by the instance role — never in code, user data or logs.
 - A **verifier** checks the claims and the answer text against the database: claimed status, ETA minutes, reason codes, and status phrases like "delivered" or "out for delivery" (negation-aware). On a mismatch the model gets one corrective retry; if that fails, a deterministic template answer is used.
 - The response's `status`, `eta` and `delay` fields are **copied from the database**, never from the model. `grounding` shows which tools ran and whether a correction happened.
 - Works with **no LLM at all** (rule-based intent + templates), so it can't break if the provider is down. 6 s timeout, rate limited, every answer logged to `support_logs`.
@@ -283,6 +283,8 @@ Business rules: amount must equal the order total (else `AMOUNT_MISMATCH`, order
 | Unit | Full (from × to × role) state-machine matrix + property test, webhook signature edge cases, JWT tampering, ETA monotonicity, batching planner, AI verifier, input normaliser | `npm run test:unit` |
 | Race tests (G1) | Real Postgres + Redis: 50 parallel accepts, 20 riders on one offer, 25 concurrent dispatch jobs, capacity races, **accept vs timeout at the boundary ×200**, **cancel vs accept ×100**, 30 parallel idempotent creates, 20 parallel webhook copies | `npm run test:integration` |
 | End-to-end | 33 checks replaying the evaluator flow against any URL | `BASE_URL=… npm run smoke` |
+| Full end-to-end | 107 checks over HTTP, SSE and WebSocket: auth and token revocation, track tokens, SSE `Last-Event-ID` resume, WebSocket protocol, rider offer push, reject, offer timeout and late accept, offline detection, silent-rider reassignment, shift, payment edge cases, cancellation rules, admin ops, batching, surge, delay classification and "why is it late?", prompt injection, rate limits, ops page, metrics, OpenAPI coverage, the auto-accept switch | `BASE_URL=… npm run e2e` |
+| AI (Claude path) | Real Anthropic SDK against a local fake Messages API: tool loop, real data fed back to Claude, invented status caught and retried, fallback on API errors | `npm test` |
 | Load (G2) | Moving riders, double-tapped creates, duplicate webhooks; `--hostile` adds parallel duplicate accepts, offer stealing, late accepts and random cancels | `npm run simulate -- --hostile` |
 
 **Evaluator profile run** (100 riders, 300 orders in 2 minutes, hostile mode, single machine):
