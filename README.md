@@ -11,7 +11,49 @@ A backend that takes an order from checkout to the customer's door. When food is
 
 ---
 
+## Test logins (live deployment)
+
+| Role | How to log in |
+| --- | --- |
+| Customer, restaurant, rider | `POST /api/eval/actors` (enabled on the live deployment) returns ready-to-use JWTs, e.g. `{"riders":3,"restaurants":1,"customers":1,"near":{"lat":12.9716,"lng":77.5946},"rider_capacity":2}`. Or register: `POST /api/auth/register` with `{"email","password","role":"customer"|"restaurant"|"rider", ...}` then `POST /api/auth/login`. |
+| Admin | `POST /api/auth/login` with `{"email":"admin@tomato.local","password":"7da87db6c36cfe174916ad49"}` (demo data only) |
+| Payment provider | Sign webhooks with `whsec_aiopen_r2_test` as the brief specifies. |
+
+Use the token as `Authorization: Bearer <token>`. In Swagger UI at `/docs`, click **Authorize** and paste it.
+
+## Feature status
+
+| Item | Status | Where |
+| --- | --- | --- |
+| M1 Auth and roles (customer, restaurant, rider, admin; JWT), validation, one error format | Done, live | `src/common/auth.ts`, `src/common/errors.ts`, TypeBox schemas |
+| M2 Order state machine with cancellation rules; idempotent creation | Done, live | `src/modules/orders` |
+| M3 Rider pings in Redis GEO; offline after 60 s silence | Done, live | `src/modules/riders/location.ts`, sweepers |
+| M4 Dispatch to nearest rider in radius, 30 s accept window then next rider, safe under parallel dispatch | Done, live | `src/modules/dispatch`, `src/modules/riders/offers.ts` |
+| M5 Live tracking (SSE `/api/orders/:id/track`, plus WebSocket `/ws`) with updating ETA | Done, live | `src/modules/tracking` |
+| M6 Signed payment webhook, forged and replayed rejected, accept only after payment | Done, live | `src/modules/payments` |
+| M7 AI support `POST /api/support/ask` via tool calls (Claude live), never invents status; delay classifier for ops | Done, live | `src/modules/support` |
+| G1 Integration tests for dispatch races | Done | `test/integration/races.test.ts` |
+| G2 Simulator (200 orders, 100 moving riders; hostile mode) | Done | `scripts/simulator.ts` |
+| Bonus: 2-order batching on one route | Done, live | `src/modules/dispatch/batching.ts` |
+| Bonus: surge-aware assignment | Done, live | `src/modules/dispatch/surge.ts` |
+| Bonus: rate limiting (Redis token bucket) | Done, live | `src/common/ratelimit.ts` |
+| Extras: ops map `/ops`, `/metrics` (Prometheus), invariant auditor, chaos-tested self-healing | Done, live | |
+| HTTPS on the live link | Not done: the AWS account is still pending verification, which blocks CloudFront. The live link is plain HTTP. | |
+
+## AI usage log
+
+I built this with Claude (Anthropic) as a pair programmer, and I reviewed and can explain every line.
+
+| Stage | What AI helped with | What I decided or checked myself |
+| --- | --- | --- |
+| Planning | Turning the brief into a phased plan and a list of open questions | Answered the open questions (payment before accept, 409 on duplicate webhook, lenient order body, eval riders online near the point) |
+| Core build | Drafting modules, SQL migrations, Lua script, TypeBox schemas | The "Redis proposes, Postgres decides" design, lock order, constraints, outbox |
+| Testing | Writing race tests, the simulator, smoke and full end-to-end suites, fuzzing and security probes | Read every failure and fixed root causes (empty-body accept 400, matcher race, WebSocket early-message drop, AI verifier too strict) |
+| Deployment | EC2 user-data, redeploy script, SSM key handling | Kept secrets out of git and logs; key read from SSM Parameter Store at boot |
+| Runtime AI feature | `POST /api/support/ask` calls Claude (`claude-haiku-5-5`) with tools over real order data; a verifier rejects invented statuses or numbers | Rule-based fallback when the model is unavailable |
+
 ## Contents
+0. [ARCHITECTURE.md](ARCHITECTURE.md): diagram, data model, trade-offs
 1. [Quick start](#quick-start)
 2. [Architecture](#architecture)
 3. [API contract](#api-contract)
