@@ -33,7 +33,8 @@ docker run -d --name tl-api --network tl --restart unless-stopped --env-file /op
 until curl -fsS localhost/ready; do sleep 3; done
 docker run -d --name tl-worker --network tl --restart unless-stopped --env-file /opt/tomato.env -e ROLE=worker -e MIGRATE_ON_BOOT=false tomato-live
 set +x
-echo "TOMATO_DEPLOYED url=http://$(curl -s http://169.254.169.254/latest/meta-data/public-hostname 2>/dev/null)"
+IMDS=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+echo "TOMATO_DEPLOYED url=http://$(curl -s -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/public-hostname)"
 echo "TOMATO_ADMIN_PASSWORD=$ADMINPW"
 docker exec -e BASE_URL=http://localhost:3000 -e ADMIN_PASSWORD=$ADMINPW tl-api node --import tsx scripts/eval-smoke.ts > /opt/smoke.txt 2>&1
 sed 's/^/TOMATO_SMOKE /' /opt/smoke.txt | tail -40
