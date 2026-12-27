@@ -15,7 +15,7 @@ echo "AI key present: $([ -n "$KEY" ] && echo yes || echo no)"
 unset KEY
 DOCKER_BUILDKIT=0 docker build -q -t tomato-live /opt/app
 docker rm -f tl-api tl-worker >/dev/null 2>&1 || true
-docker run -d --name tl-api --network tl --restart unless-stopped --env-file /opt/tomato.env -e ROLE=api -p 80:3000 tomato-live >/dev/null
+docker run -d --name tl-api --network tl --restart unless-stopped --env-file /opt/tomato.env -e ROLE=api $( [ -n "$(docker ps -aq -f name=^tl-caddy$)" ] && echo "-p 127.0.0.1:3000:3000" || echo "-p 80:3000") tomato-live >/dev/null
 until curl -fsS localhost/ready >/dev/null; do sleep 2; done
 docker run -d --name tl-worker --network tl --restart unless-stopped --env-file /opt/tomato.env -e ROLE=worker -e MIGRATE_ON_BOOT=false tomato-live >/dev/null
 echo "Deployed $(git rev-parse --short HEAD). Running tests..."
