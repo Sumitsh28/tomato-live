@@ -2,6 +2,7 @@
 
 A backend that takes an order from checkout to the customer's door. When food is ready, the nearest free rider gets an offer within a second. An order can never go to two riders, and no rider is ever given more than they can carry. The customer watches the rider move live with an ETA that updates.
 
+- **Live (AWS ap-south-1, EC2 m7i-flex.large):** http://3.6.88.244 · docs at http://3.6.88.244/docs · ops map at http://3.6.88.244/ops
 - **API docs:** `GET /docs` (Swagger UI) · raw OpenAPI 3.1 at `GET /docs/json`
 - **Live ops map:** `GET /ops`
 - **Stack:** TypeScript · Node.js 22 · Fastify 5 · PostgreSQL 16 · Redis 7 · BullMQ · OpenAI (optional)
@@ -300,6 +301,8 @@ Business rules: amount must equal the order total (else `AMOUNT_MISMATCH`, order
 | READY → assigned, p50 | 2.95 s |
 | Server invariant auditor at the end | `ok: true`, 0 violations, 0 stuck orders |
 
+
+**Same run on the live AWS deployment** (EC2 in ap-south-1, the server testing itself right after boot via `deploy/ec2-user-data.sh`): smoke test 33/33; hostile evaluator profile: 286 orders READY, 258 delivered, 177 batched, **0 double assignments, 0 over-capacity, 0 5xx**, 281/281 steal attempts and 12/12 late accepts rejected, invariants `ok`, READY→offer p50 0.63 s.
 
 **Chaos run** (40 riders, 80 orders, hostile): 30 s in, Redis was wiped completely (geo index, queues, offer timers, event streams); 20 s later the server was killed with `kill -9` and restarted. Result: **0 double assignments, 0 over-capacity, 0 invariant violations, 0 stuck orders**, and every remaining order was delivered. The only errors were the 292 requests sent while the process was down. Recovery needed no manual step: riders reappeared on their next ping, the sweepers re-expired offers whose timers were lost, and the reconciler re-dispatched orders whose queue jobs were lost.
 
