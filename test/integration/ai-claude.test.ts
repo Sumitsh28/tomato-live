@@ -74,7 +74,7 @@ describe('AI support via Anthropic Claude (tool use + grounding verifier)', () =
     const r = await h.req('POST', '/api/support/ask', cust.token, { question: 'is it here yet?', order_id: order.id });
     expect(r.body.grounding.mode).toBe('llm_retry');
     expect(r.body.answer).toBe('The kitchen is preparing your order.');
-    expect(r.body.grounding.issues_found_and_corrected).toEqual([]);
+    expect(r.body.grounding.issues_found_and_corrected.join(' ')).toMatch(/DELIVERED|delivered/);
     expect(JSON.stringify(requests[1].body.messages)).toMatch(/contradicted the data/);
   });
 

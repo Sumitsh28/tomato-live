@@ -42,6 +42,15 @@ export function findContradictions(answer: string, status: string): string[] {
   return issues;
 }
 
+export function groundedMinutes(facts: Facts): number[] {
+  const out = new Set<number>();
+  const eta = facts.tracking?.eta_minutes;
+  if (typeof eta === 'number') out.add(eta);
+  if (facts.delay?.late_by_seconds !== undefined) out.add(Math.round(Number(facts.delay.late_by_seconds) / 60));
+  for (const r of (facts.delay?.reasons as { minutes_lost?: number }[]) ?? []) if (typeof r.minutes_lost === 'number') out.add(Math.round(r.minutes_lost));
+  return [...out];
+}
+
 export function verifyAnswer(out: { answer?: unknown; claims?: any }, facts: Facts): { ok: boolean; issues: string[] } {
   const issues: string[] = [];
   if (typeof out.answer !== 'string' || out.answer.trim().length < 5) return { ok: false, issues: ['empty answer'] };
@@ -55,12 +64,14 @@ export function verifyAnswer(out: { answer?: unknown; claims?: any }, facts: Fac
   if (claimedEta !== undefined && claimedEta !== null && realEtaMin !== null && Math.abs(Number(claimedEta) - realEtaMin) > Math.max(2, realEtaMin * 0.25)) {
     issues.push(`claimed ETA ${claimedEta} min but real ETA is ${realEtaMin} min`);
   }
-  // Minutes mentioned in the text must be close to the real ETA (or a real delay figure).
-  if (realEtaMin !== null) {
-    const lateMin = Math.round(Number(facts.delay?.late_by_seconds ?? 0) / 60);
+  // Every "N minutes" in the text must match a minute figure that exists in the tool data:
+  // the ETA, how late the order is, or a reason's minutes lost. Anything else is invented.
+  const minuteFacts = groundedMinutes(facts);
+  if (minuteFacts.length) {
     for (const m of out.answer.matchAll(/(\d{1,3})\s*(?:min|minute)/gi)) {
       const n = Number(m[1]);
-      if (Math.abs(n - realEtaMin) > Math.max(2, realEtaMin * 0.25) && Math.abs(n - lateMin) > 2) issues.push(`text mentions ${n} minutes, real ETA is ${realEtaMin}`);
+      const ok = minuteFacts.some((f) => Math.abs(n - f) <= Math.max(2, f * 0.25));
+      if (!ok) issues.push(`text mentions ${n} minutes, but the data only has ${minuteFacts.join(', ')}`);
     }
   }
   const realReasons = new Set(((facts.delay?.reasons as any[]) ?? []).map((r) => r.code));
@@ -249,11 +260,13 @@ export async function ask(p: Principal, question: string, orderIdIn?: string | n
   let verified = true;
   let issues: string[] = [];
   let llmError: string | null = null;
+  let firstIssues: string[] = [];
   if (orderId && activeProvider() !== 'rules') {
     try {
       let out = await llmAnswer(p, question, orderId, toolLog);
       let v = out ? verifyAnswer(out, facts) : { ok: false, issues: ['no llm answer'] };
       if (out && !v.ok) {
+        firstIssues = v.issues;
         out = await llmAnswer(p, question, orderId, toolLog, v.issues.join('; '));
         v = out ? verifyAnswer(out, facts) : v;
         mode = 'llm_retry';
@@ -288,7 +301,7 @@ export async function ask(p: Principal, question: string, orderIdIn?: string | n
     status, // always copied from the database, never from the model
     eta: facts.tracking && !facts.tracking.error ? { eta_seconds: facts.tracking.eta_seconds, eta_at: facts.tracking.eta_at, phase: facts.tracking.phase } : null,
     delay: facts.delay && !facts.delay.error ? { is_late: facts.delay.is_late, late_by_seconds: facts.delay.late_by_seconds, primary_reason: facts.delay.primary_reason, reasons: facts.delay.reasons } : null,
-    grounding: { tools_called: [...new Set(toolLog.map((t) => t.name))], verified, mode, provider: mode === 'template' ? 'rules' : activeProvider(), issues_found_and_corrected: issues },
+    grounding: { tools_called: [...new Set(toolLog.map((t) => t.name))], verified, mode, provider: mode === 'template' ? 'rules' : activeProvider(), issues_found_and_corrected: [...firstIssues, ...issues] },
     fallback_used: mode === 'template',
     ...(llmError && p.role === 'admin' ? { llm_error: llmError } : {}),
   };

@@ -141,6 +141,12 @@ describe('AI answer verification', () => {
     expect(verifyAnswer({ answer: 'It is coming.', claims: { status: 'DELIVERED' } }, facts).ok).toBe(false);
     expect(verifyAnswer({ answer: 'Traffic.', claims: { reason_codes: ['TRAFFIC'] } }, facts).ok).toBe(false);
   });
+  it('accepts any minute figure that exists in the data (ETA, lateness, minutes lost) and nothing else', () => {
+    const facts = { order: { status: 'READY' }, tracking: { eta_minutes: 8 }, delay: { late_by_seconds: 800, reasons: [{ code: 'NO_RIDERS_NEARBY', minutes_lost: 5 }] } } as any;
+    expect(verifyAnswer({ answer: 'About 13 minutes behind; no rider was free for 5 minutes. Arriving in about 8 minutes.', claims: {} }, facts).ok).toBe(true);
+    expect(verifyAnswer({ answer: 'It will be there in 40 minutes.', claims: {} }, facts).ok).toBe(false);
+  });
+
   it('template answers never contradict the status they are built from', () => {
     for (const status of ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']) {
       const a = templateAnswer('WHERE_IS_MY_ORDER', { order: { status, payment_status: 'PAID', rider_assigned: true }, tracking: { eta_minutes: 5 }, delay: { is_late: true, late_by_seconds: 300, reasons: [{ code: 'PREP_DELAY' }] } } as any);
