@@ -14,6 +14,8 @@ COPY package.json tsconfig.json ./
 COPY src ./src
 COPY migrations ./migrations
 COPY public ./public
+# Smoke test + load simulator ship with the image so a deployment can verify itself
+COPY scripts ./scripts
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --retries=3 CMD curl -fsS http://localhost:3000/ready || exit 1
