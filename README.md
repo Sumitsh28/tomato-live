@@ -2,7 +2,7 @@
 
 A backend that takes an order from checkout to the customer's door. When food is ready, the nearest free rider gets an offer within a second. An order can never go to two riders, and no rider is ever given more than they can carry. The customer watches the rider move live with an ETA that updates.
 
-- **Live (AWS ap-south-1, EC2 m7i-flex.large):** http://3.6.88.244 · docs at http://3.6.88.244/docs · ops map at http://3.6.88.244/ops
+- **Live (AWS ap-south-1, EC2 m7i-flex.large, HTTPS via Caddy + Let's Encrypt):** https://3-6-88-244.sslip.io · docs at https://3-6-88-244.sslip.io/docs · ops map at https://3-6-88-244.sslip.io/ops (plain http://3.6.88.244 also works)
 - **API docs:** `GET /docs` (Swagger UI) · raw OpenAPI 3.1 at `GET /docs/json`
 - **Live ops map:** `GET /ops`
 - **Stack:** TypeScript · Node.js 22 · Fastify 5 · PostgreSQL 16 · Redis 7 · BullMQ · Anthropic Claude (or OpenAI) for AI support
@@ -38,7 +38,7 @@ Use the token as `Authorization: Bearer <token>`. In Swagger UI at `/docs`, clic
 | Bonus: surge-aware assignment | Done, live | `src/modules/dispatch/surge.ts` |
 | Bonus: rate limiting (Redis token bucket) | Done, live | `src/common/ratelimit.ts` |
 | Extras: ops map `/ops`, `/metrics` (Prometheus), invariant auditor, chaos-tested self-healing | Done, live | |
-| HTTPS on the live link | Not done: the AWS account is still pending verification, which blocks CloudFront. The live link is plain HTTP. | |
+| HTTPS on the live link | Done, live: Caddy with an automatic Let's Encrypt certificate on `3-6-88-244.sslip.io` | `deploy/https.sh` |
 
 ## AI usage log
 
